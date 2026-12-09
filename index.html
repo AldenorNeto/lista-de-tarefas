@@ -100,12 +100,13 @@
   .acoes-extra { display:flex; gap:8px; justify-content:space-between; border-top:1px solid var(--line); padding-top:14px; }
   button.perigo { background:transparent; color:var(--err); border:1px solid var(--line); }
   #edErro { color:var(--err); margin:0; font-size:.9rem; }
-  #edAcharCor { justify-self:start; padding:8px 12px; font-size:.9rem; }
-  /* tela Cor: acha a cor mais diferente das que já estão em uso */
-  .usadas { display:flex; flex-wrap:wrap; gap:6px; }
-  .usadas .dot { width:22px; height:22px; }
+  /* cor no editor: recomendadas, paleta, prévia e ajuste fino */
+  .sub-cor { font-size:.8rem; }
   .previa-cor { padding:14px; border-radius:10px; font-weight:600; word-break:break-word; }
-  #tcPerto { margin:-8px 0 0; }
+  .ajuste { display:grid; grid-template-columns:auto 1fr; gap:10px 12px; align-items:center; }
+  .ajuste input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:14px; margin:0; border-radius:7px; border:1px solid var(--line); cursor:pointer; }
+  .ajuste input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:#fff; border:2px solid #111; box-shadow:0 1px 3px rgba(0,0,0,.4); }
+  .ajuste input[type=range]::-moz-range-thumb { width:18px; height:18px; border-radius:50%; background:#fff; border:2px solid #111; }
   @media (max-width:560px) {
     dialog { margin:auto 0 0; width:100%; max-width:none; border-radius:16px 16px 0 0; }
     .folha { padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
@@ -216,10 +217,18 @@
       <input id="edNome" type="text" maxlength="60" placeholder="Ex.: treino" required>
     </label>
     <div class="campo">Cor
+      <span class="sub-cor">Recomendadas: as mais diferentes das que você já usa</span>
+      <div class="cores" id="edSugeridas"></div>
+      <span class="sub-cor">Paleta</span>
       <div class="cores" id="edCores">
         <input id="edCorCustom" type="color" title="Outra cor" aria-label="Escolher outra cor">
       </div>
-      <button type="button" class="ghost" id="edAcharCor">Achar a cor mais diferente</button>
+      <div class="previa-cor" id="edPrevia" aria-hidden="true"></div>
+      <div class="ajuste">
+        <label for="edMatiz">Matiz</label><input id="edMatiz" type="range" min="0" max="360" step="1">
+        <label for="edIntens">Intensidade</label><input id="edIntens" type="range" min="0" max="0.37" step="0.005">
+        <label for="edClaro">Claridade</label><input id="edClaro" type="range" min="0.3" max="0.95" step="0.005">
+      </div>
     </div>
     <div class="campo">Frequência
       <div class="chips-op" id="edFreq"></div>
@@ -235,26 +244,6 @@
       <button type="button" class="perigo" id="edApagar">Apagar</button>
     </div>
   </form>
-</dialog>
-
-<dialog id="telaCor">
-  <div class="folha">
-    <h3>Cor mais diferente</h3>
-    <div class="campo">Cores que você já usa
-      <div class="usadas" id="tcUsadas"></div>
-    </div>
-    <div class="campo">Sugestão
-      <div class="previa-cor" id="tcPrevia"></div>
-    </div>
-    <p class="freq" id="tcPerto"></p>
-    <div class="campo">Outras opções (da mais diferente para a menos)
-      <div class="cores" id="tcOpcoes"></div>
-    </div>
-    <div class="acoes">
-      <button type="button" class="ghost" id="tcCancelar">Cancelar</button>
-      <button type="button" id="tcUsar">Usar esta cor</button>
-    </div>
-  </div>
 </dialog>
 
 <script>
@@ -276,7 +265,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-09.5";
+const VERSAO = "2026-12-09.6";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -749,25 +738,52 @@ $("mes-prox").addEventListener("click", () => mudarMes(1));
 // ---- editor de tarefa (criar e editar) ----
 const PALETA = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#0ea5e9", "#3b82f6", "#a855f7", "#ec4899", "#64748b"];
 const FREQS = [[null, "Sem"], [1, "Todo dia"], [2, "2 dias"], [3, "3 dias"], [7, "Semana"], [14, "2 semanas"], [30, "Mês"]];
-const ed = { tarefa: null, cor: PALETA[5], freq: null, outro: false };
+// sugeridas: cores recomendadas (calculadas ao abrir). lch: posição dos controles de ajuste.
+const ed = { tarefa: null, cor: PALETA[5], freq: null, outro: false, sugeridas: [], lch: null };
 const erroEditor = (texto) => { $("edErro").textContent = texto; $("edErro").hidden = !texto; };
 
+function bolaCor(c, rotulo) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "sw" + (c === ed.cor ? " sel" : "");
+  b.style.background = c;
+  b.setAttribute("aria-label", rotulo + " " + c);
+  b.addEventListener("click", () => escolherCor(c));
+  return b;
+}
+
+// Escolheu uma cor pronta (recomendada, paleta ou seletor do sistema): os controles de
+// ajuste passam a partir dela, para dar para mexer na cor escolhida.
+function escolherCor(c) {
+  ed.cor = c;
+  ed.lch = hexParaLch(c);
+  $("edMatiz").value = ed.lch.h;
+  $("edIntens").value = ed.lch.C;
+  $("edClaro").value = ed.lch.L;
+  desenharEditor();
+}
+
 function desenharEditor() {
+  const sug = $("edSugeridas");
+  sug.replaceChildren(...ed.sugeridas.map((c) => bolaCor(c, "Cor recomendada")));
   const cores = $("edCores");
   cores.querySelectorAll(".sw").forEach((b) => b.remove());
-  PALETA.forEach((c) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "sw" + (c === ed.cor ? " sel" : "");
-    b.style.background = c;
-    b.setAttribute("aria-label", "Cor " + c);
-    b.addEventListener("click", () => { ed.cor = c; desenharEditor(); });
-    cores.insertBefore(b, $("edCorCustom"));
-  });
+  PALETA.forEach((c) => cores.insertBefore(bolaCor(c, "Cor"), $("edCorCustom")));
+  const pronta = PALETA.includes(ed.cor) || ed.sugeridas.includes(ed.cor);
   $("edCorCustom").value = ed.cor;
-  $("edCorCustom").classList.toggle("sel", !PALETA.includes(ed.cor));
-  // Arco-íris enquanto não há cor personalizada; depois mostra a cor escolhida.
-  $("edCorCustom").style.background = PALETA.includes(ed.cor) ? "" : ed.cor;
+  $("edCorCustom").classList.toggle("sel", !pronta);
+  // Arco-íris enquanto a cor é uma das prontas; se foi ajustada, mostra a cor escolhida.
+  $("edCorCustom").style.background = pronta ? "" : ed.cor;
+  const prev = $("edPrevia");
+  prev.style.background = ed.cor;
+  prev.style.color = corTexto(ed.cor);
+  prev.textContent = $("edNome").value.trim() || "Sua tarefa";
+  // Fundo de cada controle mostra o que acontece ao arrastar, a partir da cor atual.
+  const { L, C, h } = ed.lch;
+  const faixa = (f) => "linear-gradient(to right, " + Array.from({ length: 13 }, (_, i) => f(i / 12)).join(", ") + ")";
+  $("edMatiz").style.background = faixa((x) => lchNoLimite(L, C, x * 360).hex);
+  $("edIntens").style.background = faixa((x) => lchNoLimite(L, x * 0.37, h).hex);
+  $("edClaro").style.background = faixa((x) => lchNoLimite(0.3 + x * 0.65, C, h).hex);
 
   const f = $("edFreq");
   f.replaceChildren();
@@ -790,7 +806,13 @@ function desenharEditor() {
 
 function abrirEditor(t) {
   ed.tarefa = t || null;
-  ed.cor = t ? t.cor : PALETA[5];
+  ed.sugeridas = sugerirCores([...new Set(outrasTarefas().map((x) => x.cor.toLowerCase()))], 5);
+  // Tarefa nova já começa na cor mais diferente das que você usa.
+  ed.cor = t ? t.cor : ed.sugeridas[0];
+  ed.lch = hexParaLch(ed.cor);
+  $("edMatiz").value = ed.lch.h;
+  $("edIntens").value = ed.lch.C;
+  $("edClaro").value = ed.lch.L;
   ed.freq = t ? t.frequencia_dias : null;
   ed.outro = !!t && t.frequencia_dias != null && !FREQS.some(([v]) => v === t.frequencia_dias);
   $("editorTitulo").textContent = t ? "Editar tarefa" : "Nova tarefa";
@@ -807,7 +829,15 @@ function abrirEditor(t) {
 $("btn-nova").addEventListener("click", () => abrirEditor(null));
 $("edCancelar").addEventListener("click", () => $("editor").close());
 $("editor").addEventListener("click", (e) => { if (e.target === $("editor")) $("editor").close(); });
-$("edCorCustom").addEventListener("input", (e) => { ed.cor = e.target.value; desenharEditor(); });
+$("edCorCustom").addEventListener("input", (e) => escolherCor(e.target.value));
+// Ajuste fino: arrastar muda a cor na hora. Se a combinação passar do que a tela mostra,
+// usa a maior intensidade possível naquela matiz e claridade.
+["edMatiz", "edIntens", "edClaro"].forEach((id) => $(id).addEventListener("input", () => {
+  ed.lch = { L: +$("edClaro").value, C: +$("edIntens").value, h: +$("edMatiz").value };
+  ed.cor = lchNoLimite(ed.lch.L, ed.lch.C, ed.lch.h).hex;
+  desenharEditor();
+}));
+$("edNome").addEventListener("input", () => { $("edPrevia").textContent = $("edNome").value.trim() || "Sua tarefa"; });
 
 // ---- tela Cor: a cor mais diferente das que já estão em uso ----
 // Compara em OKLab, onde a distância entre duas cores é parecida com a diferença que o olho vê.
@@ -839,6 +869,15 @@ function lchParaHex(L, C, h) {
   }).join("");
 }
 const distCor = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+function hexParaLch(hex) {
+  const [L, a, b] = hexParaLab(hex);
+  return { L, C: Math.hypot(a, b), h: (Math.atan2(b, a) * 180 / Math.PI + 360) % 360 };
+}
+// Como lchParaHex, mas se a cor não cabe na tela reduz a intensidade até caber.
+function lchNoLimite(L, C, h) {
+  for (let c = C; c > 0; c -= 0.005) { const hex = lchParaHex(L, c, h); if (hex) return { hex, C: c }; }
+  return { hex: lchParaHex(L, 0, h) || "#808080", C: 0 };
+}
 
 // Candidatas: cores vivas o bastante para servir de fundo do bloco da tarefa.
 let CANDIDATAS = null;
@@ -874,56 +913,6 @@ function sugerirCores(usadas, quantas = 6) {
 
 // Tarefas ativas com cor (sem contar a que está sendo editada, já que a cor dela vai mudar).
 const outrasTarefas = () => ativas().filter((t) => !ed.tarefa || t.id !== ed.tarefa.id);
-const tc = { opcoes: [], sel: null };
-
-function desenharTelaCor() {
-  const prev = $("tcPrevia");
-  prev.style.background = tc.sel;
-  prev.style.color = corTexto(tc.sel);
-  prev.textContent = $("edNome").value.trim() || "Sua tarefa";
-  const outras = outrasTarefas();
-  if (outras.length) {
-    const lab = hexParaLab(tc.sel);
-    const perto = outras.reduce((a, b) => (distCor(hexParaLab(a.cor), lab) <= distCor(hexParaLab(b.cor), lab) ? a : b));
-    $("tcPerto").textContent = "A mais parecida que você já usa é a de “" + perto.nome + "”.";
-  } else {
-    $("tcPerto").textContent = "Você ainda não tem outras tarefas, então qualquer cor serve.";
-  }
-  const op = $("tcOpcoes");
-  op.replaceChildren();
-  tc.opcoes.forEach((c) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "sw" + (c === tc.sel ? " sel" : "");
-    b.style.background = c;
-    b.setAttribute("aria-label", "Cor " + c);
-    b.addEventListener("click", () => { tc.sel = c; desenharTelaCor(); });
-    op.append(b);
-  });
-}
-
-function abrirTelaCor() {
-  const outras = outrasTarefas();
-  const usadas = [...new Set(outras.map((t) => t.cor.toLowerCase()))];
-  tc.opcoes = sugerirCores(usadas);
-  tc.sel = tc.opcoes[0];
-  const u = $("tcUsadas");
-  u.replaceChildren();
-  if (!outras.length) u.append(vazio("Nenhuma ainda."));
-  outras.forEach((t) => { const d = bolinha(t.cor); d.title = t.nome; u.append(d); });
-  desenharTelaCor();
-  $("telaCor").showModal();
-}
-
-$("edAcharCor").addEventListener("click", abrirTelaCor);
-$("tcCancelar").addEventListener("click", () => $("telaCor").close());
-$("telaCor").addEventListener("click", (e) => { if (e.target === $("telaCor")) $("telaCor").close(); });
-$("tcUsar").addEventListener("click", () => {
-  ed.cor = tc.sel;
-  $("telaCor").close();
-  desenharEditor();
-});
-
 $("editorForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const nome = $("edNome").value.trim();
