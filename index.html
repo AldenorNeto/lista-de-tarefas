@@ -249,7 +249,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-09.1";
+const VERSAO = "2026-12-09.2";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -592,26 +592,92 @@ function desenhar() {
   if (state.aba === "calendario") desenharCalendario();
 }
 
+// ---- cópia local: abre o app já com as tarefas, antes de falar com o servidor ----
+// Guarda só os dados brutos confirmados pelo servidor, por usuário. As listas (A fazer,
+// Feitas, calendário) são sempre recalculadas na hora, então a virada do dia não engana.
+const CACHE_KEY = "tarefas-cache-v1";
+function lerCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY));
+    return c && c.uid && Array.isArray(c.tarefas) && Array.isArray(c.real) ? c : null;
+  } catch { return null; }
+}
+function salvarCache() {
+  if (!usuarioAtual || pendentes.size) return; // com pedido no meio do caminho, ainda não é dado confirmado
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ uid: usuarioAtual, tarefas: state.tarefas, real: state.real })); } catch {}
+}
+const limparCache = () => { try { localStorage.removeItem(CACHE_KEY); } catch {} };
+
+// ---- marcar sem esperar o servidor ----
+// A tela muda na hora e o pedido vai em segundo plano; se falhar, a tarefa volta e aparece o aviso.
+// Cada (tarefa, dia) tem no máximo um pedido em voo. `pendentes` guarda o estado desejado:
+// se a pessoa marcar e desmarcar rápido, o envio só manda de novo quando termina o anterior.
+const pendentes = new Map(); // "tarefaId|dia" -> true (feita) / false (não feita)
+const emVoo = new Set();
+let escritas = 0; // quantos pedidos já terminaram (para descartar carga que ficou velha no caminho)
+
+function aplicarLocal(tarefaId, dia, feito) {
+  state.real = state.real.filter((r) => !(r.tarefa_id === tarefaId && r.dia === dia));
+  if (feito) state.real.push({ tarefa_id: tarefaId, dia });
+}
+
+function marcar(t, feito) {
+  const dia = diaAtual();
+  const chave = t.id + "|" + dia;
+  pendentes.set(chave, feito);
+  aplicarLocal(t.id, dia, feito);
+  desenhar();
+  if (!emVoo.has(chave)) enviar(t, dia, chave);
+}
+
+async function enviar(t, dia, chave) {
+  emVoo.add(chave);
+  let enviado;
+  try {
+    while (pendentes.has(chave) && pendentes.get(chave) !== enviado) {
+      enviado = pendentes.get(chave);
+      let error;
+      try {
+        ({ error } = enviado
+          ? await sb.from("realizacoes").insert({ tarefa_id: t.id, dia })
+          : await sb.from("realizacoes").delete().eq("tarefa_id", t.id).eq("dia", dia));
+      } catch (e) { error = e; }
+      escritas++;
+      // 23505 = já estava marcada (ex.: marcada em outro aparelho): o que a pessoa quer já está lá.
+      if (error && error.code !== "23505") {
+        pendentes.delete(chave);
+        aplicarLocal(t.id, dia, !enviado);
+        desenhar();
+        msg("Não consegui salvar “" + t.nome + "”: " + (error.message || error), "err");
+        return;
+      }
+    }
+    pendentes.delete(chave);
+    // Salvou: um aviso de falha anterior já não vale mais.
+    if ($("msg").textContent.startsWith("Não consegui salvar")) msg("");
+  } finally {
+    emVoo.delete(chave);
+    salvarCache();
+  }
+}
+
 async function carregar() {
+  const antes = escritas;
   const [t, r] = await Promise.all([
     sb.from("tarefas").select("*").order("criada_em", { ascending: true }),
     sb.from("realizacoes").select("tarefa_id, dia"),
   ]);
   const erro = t.error || r.error;
   if (erro) return msg("Erro ao carregar: " + erro.message + " (você já rodou o schema.sql?)", "err");
+  // Um pedido terminou enquanto esta carga viajava: ela pode ter saído antes dele. Busca de novo.
+  if (escritas !== antes) return carregar();
   msg("");
   state.tarefas = t.data;
   state.real = r.data;
+  // Pedidos ainda no caminho: o servidor ainda não sabe deles, então vale o que a pessoa tocou.
+  pendentes.forEach((feito, chave) => { const [id, dia] = chave.split("|"); aplicarLocal(id, dia, feito); });
   desenhar();
-}
-
-async function marcar(t, feito) {
-  const dia = diaAtual();
-  const { error } = feito
-    ? await sb.from("realizacoes").insert({ tarefa_id: t.id, dia })
-    : await sb.from("realizacoes").delete().eq("tarefa_id", t.id).eq("dia", dia);
-  if (error) msg("Erro ao salvar: " + error.message, "err");
-  carregar();
+  salvarCache();
 }
 
 async function atualizar(t, campos) {
@@ -769,16 +835,43 @@ $("github").addEventListener("click", async () => {
   if (error) msg("Não foi possível entrar com o GitHub: " + error.message, "err");
 });
 
+// Abre já com a cópia local, sem esperar a sessão nem o servidor. Se a sessão vier de
+// outra pessoa (ou não vier), a cópia é descartada em mostrar().
+const cacheInicial = lerCache();
+if (cacheInicial) {
+  state.tarefas = cacheInicial.tarefas;
+  state.real = cacheInicial.real;
+  $("carregando").hidden = true;
+  $("app").hidden = false;
+  desenhar();
+}
+
+// undefined = ainda não sabemos quem é; null = sem sessão.
+let usuarioAtual;
 function mostrar(session) {
   $("carregando").hidden = true;
   $("auth").hidden = !!session;
   $("app").hidden = !session;
-  if (session) {
-    carregar();
-  } else {
+  const uid = session && session.user ? session.user.id : null;
+  // A mesma sessão chega por vários caminhos (getSession, INITIAL_SESSION, token renovado):
+  // só carrega quando muda a pessoa.
+  if (uid === usuarioAtual) return;
+  const anterior = usuarioAtual;
+  usuarioAtual = uid;
+  if (!uid) {
+    limparCache();
     state.tarefas = [];
     state.real = [];
+    return;
   }
+  // Cópia local de outra pessoa (ou troca de conta): não mostra os dados dela.
+  // Limpa as listas sem desenhar "nenhuma tarefa", que não seria verdade enquanto carrega.
+  if (anterior !== undefined || !cacheInicial || cacheInicial.uid !== uid) {
+    state.tarefas = [];
+    state.real = [];
+    ["lista-feitas", "lista-fazer", "lista-ativas", "lista-arquivadas", "grade"].forEach((id) => $(id).replaceChildren());
+  }
+  carregar();
 }
 
 let iniciou = false;
@@ -788,11 +881,18 @@ sb.auth.getSession()
   .then(({ data }) => iniciar(data.session))
   .catch((e) => { msg("Erro ao restaurar a sessão: " + e.message, "err"); iniciar(null); });
 // Se a sessão demorar demais, mostra o login em vez de ficar em branco.
+// Com a cópia local na tela, só avisa: a sessão ainda pode chegar.
 setTimeout(() => {
   if (iniciou) return;
+  if (cacheInicial) return msg("Sem resposta do servidor ainda. Mostrando as tarefas salvas no aparelho.", "err");
   msg("Demorou para restaurar sua sessão. Entre de novo.", "err");
   iniciar(null);
 }, 6000);
+
+// Voltou para o app (ex.: estava em segundo plano): busca o que mudou, inclusive em outro aparelho.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && usuarioAtual) carregar();
+});
 
 if ("serviceWorker" in navigator) {
   // Se já havia um service worker e chegou uma versão nova, recarrega uma vez para usá-la.
