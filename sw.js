@@ -1,6 +1,6 @@
 // Service worker: guarda a "casca" do app para abrir rápido e instalar no celular.
 // Os dados (Supabase) nunca são guardados aqui: vão sempre direto para a rede.
-const CACHE = "tarefas-v11";
+const CACHE = "tarefas-v12";
 // Biblioteca do Supabase num cache à parte, que não é apagado a cada versão nova do app
 // (a versão dela é fixa na URL, então não precisa baixar de novo).
 const LIB = "tarefas-lib";
