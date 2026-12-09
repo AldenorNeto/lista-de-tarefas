@@ -107,18 +107,15 @@
   #tip { position:fixed; z-index:10; max-width:260px; padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.25); pointer-events:none; }
   #tip .tit { font-size:.85rem; color:var(--muted); margin-bottom:4px; }
   #tip .tit::first-letter { text-transform:uppercase; }
-  #tip.aviso { border-color:var(--warn); }
-  #tip.aviso .tit { color:var(--warn); font-weight:600; }
   li.item-dia { padding:0; border:0; gap:0; border-radius:10px; margin-bottom:8px; }
   li.item-dia:last-child { margin-bottom:0; }
   li.item-dia:active { filter:brightness(.92); }
   .item-dia .principal { flex:1; min-width:0; text-align:left; background:transparent; color:inherit; padding:14px; border-radius:10px; font:inherit; font-weight:600; word-break:break-word; }
   .item-dia .faltam { display:flex; align-items:center; padding:0 14px; font-size:.8rem; font-weight:600; opacity:.8; white-space:nowrap; }
-  button.aviso-btn { display:flex; align-items:center; gap:4px; background:transparent; color:inherit; padding:12px 14px; font-weight:700; font-size:.9rem; white-space:nowrap; }
-  button.aviso-btn svg { width:20px; height:20px; }
-  button.aviso-btn.ideal svg { fill:currentColor; }
-  #tip.ideal { border-color:var(--ok); }
-  #tip.ideal .tit { color:var(--ok); font-weight:600; }
+  li.item-dia { cursor:pointer; }
+  .aviso-btn { display:flex; align-items:center; gap:4px; padding:12px 14px; font-weight:700; font-size:.9rem; white-space:nowrap; }
+  .aviso-btn svg { width:20px; height:20px; }
+  .aviso-btn.ideal svg { fill:currentColor; }
   .freq { color:var(--muted); font-size:.85rem; }
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; margin:2px 4px 2px 0; font-size:.85rem; font-weight:600; }
 
@@ -252,7 +249,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-09.3";
+const VERSAO = "2026-12-09.4";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -336,7 +333,8 @@ function botao(texto, titulo, fn, cls = "icon") {
 }
 
 function itemDia(t, feito) {
-  // O item inteiro é o botão: tocar move a tarefa entre "A fazer" e "Feitas hoje".
+  // O bloco inteiro marca/desmarca: tocar move a tarefa entre "A fazer" e "Feitas hoje",
+  // inclusive em cima do ícone ou do "em N dias" (eles são só indicação, não abrem nada).
   // Fundo na cor da tarefa; texto preto ou branco, o que contrastar mais.
   const li = document.createElement("li");
   li.className = "item-dia";
@@ -346,41 +344,39 @@ function itemDia(t, feito) {
   principal.type = "button";
   principal.className = "principal";
   principal.textContent = t.nome;
-  principal.setAttribute("aria-label", (feito ? "Desfazer: " : "Marcar como feita: ") + t.nome);
   principal.addEventListener("click", () => marcar(t, !feito));
+  li.addEventListener("click", (e) => { if (!principal.contains(e.target)) principal.click(); });
   li.append(principal);
+  let detalhe = "";
   const s = feito || state.dia ? null : situacao(t);
   const faltam = feito || state.dia || s ? null : diasRestantes(t);
   if (faltam) {
     const f = document.createElement("span");
     f.className = "faltam";
     f.textContent = faltam === 1 ? "amanhã" : "em " + faltam + " dias";
-    f.title = "Próxima vez em " + plural(faltam, "dia") + " (" + freqLabel(t.frequencia_dias) + ")";
+    f.setAttribute("aria-hidden", "true");
+    detalhe = " (próxima vez " + f.textContent + ")";
     li.append(f);
   }
   if (s) {
-    const b = document.createElement("button");
-    b.type = "button";
+    const b = document.createElement("span");
+    b.setAttribute("aria-hidden", "true");
     // No dia certo: estrela (dia ideal). Passou do dia: alerta com quantos dias de atraso (-3).
     if (s.atraso > 0) {
       b.className = "aviso-btn";
-      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>';
+      b.innerHTML = '<svg viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>';
       const n = document.createElement("span");
       n.textContent = "-" + s.atraso;
       b.append(n);
-      b.setAttribute("aria-label", t.nome + ": atrasada " + plural(s.atraso, "dia"));
+      detalhe = " (atrasada " + plural(s.atraso, "dia") + ")";
     } else {
       b.className = "aviso-btn ideal";
-      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.52 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.02a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z"/></svg>';
-      b.setAttribute("aria-label", "Hoje é o dia ideal para " + t.nome);
+      b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M11.52 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.02a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z"/></svg>';
+      detalhe = " (hoje é o dia ideal)";
     }
-    b.addEventListener("mouseenter", () => mostrarAviso(b, t, s));
-    b.addEventListener("focus", () => mostrarAviso(b, t, s));
-    b.addEventListener("click", () => mostrarAviso(b, t, s));
-    b.addEventListener("mouseleave", esconderTip);
-    b.addEventListener("blur", esconderTip);
     li.append(b);
   }
+  principal.setAttribute("aria-label", (feito ? "Desfazer: " : "Marcar como feita: ") + t.nome + detalhe);
   return li;
 }
 
@@ -491,23 +487,7 @@ function posicionarTip(cel) {
   tip.style.top = y + "px";
 }
 const esconderTip = () => { tip.hidden = true; };
-document.addEventListener("click", (e) => { if (!e.target.closest(".cel, .aviso-btn")) esconderTip(); });
-
-function mostrarAviso(el, t, s) {
-  tip.className = s.atraso > 0 ? "aviso" : "ideal";
-  tip.replaceChildren();
-  const tit = document.createElement("div");
-  tit.className = "tit";
-  tit.textContent = (s.atraso > 0 ? "Atrasada: " : "Dia ideal: ") + t.nome;
-  const l1 = document.createElement("div");
-  l1.textContent = s.ultima
-    ? "Última vez em " + s.ultima.split("-").reverse().join("/") + " (há " + plural(s.dias, "dia") + ")."
-    : "Nunca foi feita (cadastrada há " + plural(s.dias, "dia") + ").";
-  const l2 = document.createElement("div");
-  l2.textContent = "Frequência: " + freqLabel(t.frequencia_dias) + ". " + (s.atraso > 0 ? "Atrasada em " + plural(s.atraso, "dia") + "." : "Hoje é o dia ideal.");
-  tip.append(tit, l1, l2);
-  posicionarTip(el);
-}
+document.addEventListener("click", (e) => { if (!e.target.closest(".cel")) esconderTip(); });
 
 function desenharCalendario() {
   const nomeMes = new Date(state.ano, state.mes, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
