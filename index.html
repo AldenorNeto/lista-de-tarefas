@@ -114,8 +114,11 @@
   li.item-dia:active { filter:brightness(.92); }
   .item-dia .principal { flex:1; min-width:0; text-align:left; background:transparent; color:inherit; padding:14px; border-radius:10px; font:inherit; font-weight:600; word-break:break-word; }
   .item-dia .faltam { display:flex; align-items:center; padding:0 14px; font-size:.8rem; font-weight:600; opacity:.8; white-space:nowrap; }
-  button.aviso-btn { display:flex; background:transparent; color:inherit; padding:12px 14px; }
+  button.aviso-btn { display:flex; align-items:center; gap:4px; background:transparent; color:inherit; padding:12px 14px; font-weight:700; font-size:.9rem; white-space:nowrap; }
   button.aviso-btn svg { width:20px; height:20px; }
+  button.aviso-btn.ideal svg { fill:currentColor; }
+  #tip.ideal { border-color:var(--ok); }
+  #tip.ideal .tit { color:var(--ok); font-weight:600; }
   .freq { color:var(--muted); font-size:.85rem; }
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; margin:2px 4px 2px 0; font-size:.85rem; font-weight:600; }
 
@@ -249,7 +252,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-09.2";
+const VERSAO = "2026-12-09.3";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -286,12 +289,18 @@ function situacao(t) {
   return { dias, ultima, atraso: dias - t.frequencia_dias };
 }
 
-// Dias que faltam para a tarefa "vencer" (só para quem tem frequência e ainda não venceu).
-function diasRestantes(t) {
+// Quantos dias faltam para o dia ideal da tarefa: 0 = hoje, negativo = atrasada há N dias,
+// null = sem frequência.
+function prazo(t) {
   if (!t.frequencia_dias) return null;
   const feitas = state.real.filter((r) => r.tarefa_id === t.id).map((r) => r.dia).sort();
   const base = feitas.length ? feitas[feitas.length - 1] : new Date(t.criada_em).toLocaleDateString("sv-SE");
-  const faltam = t.frequencia_dias - diffDias(base, hojeChave());
+  return t.frequencia_dias - diffDias(base, hojeChave());
+}
+
+// Dias que faltam para a tarefa "vencer" (só para quem tem frequência e ainda não venceu).
+function diasRestantes(t) {
+  const faltam = prazo(t);
   return faltam > 0 ? faltam : null;
 }
 
@@ -352,9 +361,19 @@ function itemDia(t, feito) {
   if (s) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "aviso-btn";
-    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>';
-    b.setAttribute("aria-label", "Atenção: " + t.nome + " está pendente além da frequência");
+    // No dia certo: estrela (dia ideal). Passou do dia: alerta com quantos dias de atraso (-3).
+    if (s.atraso > 0) {
+      b.className = "aviso-btn";
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>';
+      const n = document.createElement("span");
+      n.textContent = "-" + s.atraso;
+      b.append(n);
+      b.setAttribute("aria-label", t.nome + ": atrasada " + plural(s.atraso, "dia"));
+    } else {
+      b.className = "aviso-btn ideal";
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.52 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.02a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z"/></svg>';
+      b.setAttribute("aria-label", "Hoje é o dia ideal para " + t.nome);
+    }
     b.addEventListener("mouseenter", () => mostrarAviso(b, t, s));
     b.addEventListener("focus", () => mostrarAviso(b, t, s));
     b.addEventListener("click", () => mostrarAviso(b, t, s));
@@ -372,8 +391,10 @@ function desenharHoje() {
   $("banner-texto").textContent = passado ? "Editando " + rotuloDia(hoje) : "";
   $("titulo-feitas").textContent = passado ? "Feitas nesse dia" : "Feitas hoje";
   const as = ativas();
-  // Tarefas com aviso de atraso vêm primeiro.
-  const fazer = as.filter((t) => !feitaNoDia(t.id, hoje)).sort((a, b) => (situacao(b) ? 1 : 0) - (situacao(a) ? 1 : 0));
+  // Pela data do dia ideal: mais atrasadas primeiro, depois as de hoje, depois as próximas;
+  // sem frequência no fim (empate mantém a ordem de cadastro).
+  const ordem = (t) => { const p = prazo(t); return p === null ? Infinity : p; };
+  const fazer = as.filter((t) => !feitaNoDia(t.id, hoje)).sort((a, b) => ordem(a) - ordem(b));
   const feitas = as.filter((t) => feitaNoDia(t.id, hoje));
 
   const lf = $("lista-fazer");
@@ -473,17 +494,17 @@ const esconderTip = () => { tip.hidden = true; };
 document.addEventListener("click", (e) => { if (!e.target.closest(".cel, .aviso-btn")) esconderTip(); });
 
 function mostrarAviso(el, t, s) {
-  tip.className = "aviso";
+  tip.className = s.atraso > 0 ? "aviso" : "ideal";
   tip.replaceChildren();
   const tit = document.createElement("div");
   tit.className = "tit";
-  tit.textContent = "Atenção: " + t.nome;
+  tit.textContent = (s.atraso > 0 ? "Atrasada: " : "Dia ideal: ") + t.nome;
   const l1 = document.createElement("div");
   l1.textContent = s.ultima
     ? "Última vez em " + s.ultima.split("-").reverse().join("/") + " (há " + plural(s.dias, "dia") + ")."
     : "Nunca foi feita (cadastrada há " + plural(s.dias, "dia") + ").";
   const l2 = document.createElement("div");
-  l2.textContent = "Frequência: " + freqLabel(t.frequencia_dias) + ". " + (s.atraso > 0 ? "Atrasada em " + plural(s.atraso, "dia") + "." : "Vence hoje.");
+  l2.textContent = "Frequência: " + freqLabel(t.frequencia_dias) + ". " + (s.atraso > 0 ? "Atrasada em " + plural(s.atraso, "dia") + "." : "Hoje é o dia ideal.");
   tip.append(tit, l1, l2);
   posicionarTip(el);
 }
