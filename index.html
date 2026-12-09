@@ -67,6 +67,9 @@
   .cel .n { font-size:.85rem; color:var(--muted); }
   .cel .pontos { display:flex; flex-wrap:wrap; gap:3px; }
   .cel .pontos .dot { width:10px; height:10px; }
+  /* próximas vezes previstas: apagadas (nos dias futuros a célula inteira já é apagada) */
+  .cel:not(.futuro) .dot.prev, .pill.prev { opacity:.45; }
+  #tip .sub { font-size:.8rem; color:var(--muted); margin:6px 0 2px; }
   .branco { min-height:64px; }
   /* aba Tarefas */
   .coluna { max-width:560px; margin:0 auto; }
@@ -246,7 +249,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-11-10.4";
+const VERSAO = "2026-12-09.1";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -399,22 +402,60 @@ function feitasPorDia() {
   return mapa;
 }
 
+const somaDias = (chave, n) => new Date(Date.parse(chave + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+// Próximas vezes previstas das tarefas com frequência, entre `de` e `ate` (inclusive).
+// A próxima vez é a última realização + frequência (ou o cadastro, se nunca foi feita);
+// se já venceu, conta a partir de hoje. Daí em diante, repete a cada `frequencia_dias`.
+function previstasPorDia(de, ate) {
+  const hoje = hojeChave();
+  const mapa = new Map();
+  ativas().forEach((t) => {
+    const f = t.frequencia_dias;
+    if (!f) return;
+    const feitas = state.real.filter((r) => r.tarefa_id === t.id).map((r) => r.dia).sort();
+    const base = feitas.length ? feitas[feitas.length - 1] : new Date(t.criada_em).toLocaleDateString("sv-SE");
+    let prox = somaDias(base, f);
+    if (prox < hoje) prox = hoje;
+    if (prox < de) prox = somaDias(prox, Math.ceil(diffDias(prox, de) / f) * f);
+    for (; prox <= ate; prox = somaDias(prox, f)) {
+      if (!mapa.has(prox)) mapa.set(prox, []);
+      mapa.get(prox).push(t);
+    }
+  });
+  return mapa;
+}
+
 const tip = $("tip");
-function mostrarTip(cel, chave, lista) {
+function pilula(t, cls = "pill") {
+  const p = document.createElement("span");
+  p.className = cls;
+  p.style.background = t.cor;
+  p.style.color = corTexto(t.cor);
+  p.textContent = t.nome;
+  return p;
+}
+
+function mostrarTip(cel, chave, lista, prev) {
   tip.className = "";
   tip.replaceChildren();
   const tit = document.createElement("div");
   tit.className = "tit";
-  tit.textContent = rotuloDia(chave) + " · " + lista.length + (lista.length === 1 ? " feita" : " feitas");
+  const partes = [rotuloDia(chave)];
+  if (lista.length) partes.push(lista.length + (lista.length === 1 ? " feita" : " feitas"));
+  if (prev.length) partes.push(prev.length + (prev.length === 1 ? " prevista" : " previstas"));
+  tit.textContent = partes.join(" · ");
   tip.append(tit);
-  lista.forEach((t) => {
-    const p = document.createElement("span");
-    p.className = "pill";
-    p.style.background = t.cor;
-    p.style.color = corTexto(t.cor);
-    p.textContent = t.nome;
-    tip.append(p);
-  });
+  lista.forEach((t) => tip.append(pilula(t)));
+  if (prev.length) {
+    if (lista.length) {
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = "Previstas";
+      tip.append(sub);
+    }
+    prev.forEach((t) => tip.append(pilula(t, "pill prev")));
+  }
   posicionarTip(cel);
 }
 
@@ -457,6 +498,7 @@ function desenharCalendario() {
   const hoje = hojeChave();
   const primeiroDia = new Date(state.ano, state.mes, 1).getDay();
   const dias = new Date(state.ano, state.mes + 1, 0).getDate();
+  const previstas = previstasPorDia(chaveDe(state.ano, state.mes, 1), chaveDe(state.ano, state.mes, dias));
 
   for (let i = 0; i < primeiroDia; i++) {
     const b = document.createElement("div");
@@ -466,6 +508,7 @@ function desenharCalendario() {
   for (let d = 1; d <= dias; d++) {
     const chave = chaveDe(state.ano, state.mes, d);
     const lista = mapa.get(chave) || [];
+    const prev = previstas.get(chave) || [];
     const cel = document.createElement("button");
     cel.type = "button";
     cel.className = "cel" + (chave === hoje ? " hoje" : "") + (chave > hoje ? " futuro" : "") + (lista.length ? " tem" : "") + (chave <= hoje ? " editavel" : "");
@@ -473,14 +516,22 @@ function desenharCalendario() {
     n.className = "n";
     n.textContent = d;
     cel.append(n);
-    if (lista.length) {
+    if (lista.length || prev.length) {
       const pontos = document.createElement("span");
       pontos.className = "pontos";
       lista.slice(0, 8).forEach((t) => pontos.append(bolinha(t.cor)));
+      prev.slice(0, Math.max(0, 8 - lista.length)).forEach((t) => {
+        const b = bolinha(t.cor);
+        b.classList.add("prev");
+        pontos.append(b);
+      });
       cel.append(pontos);
-      cel.setAttribute("aria-label", rotuloDia(chave) + ": " + lista.map((t) => t.nome).join(", "));
-      cel.addEventListener("mouseenter", () => mostrarTip(cel, chave, lista));
-      cel.addEventListener("focus", () => mostrarTip(cel, chave, lista));
+      const rotulo = [];
+      if (lista.length) rotulo.push("feitas " + lista.map((t) => t.nome).join(", "));
+      if (prev.length) rotulo.push("previstas " + prev.map((t) => t.nome).join(", "));
+      cel.setAttribute("aria-label", rotuloDia(chave) + ": " + rotulo.join("; "));
+      cel.addEventListener("mouseenter", () => mostrarTip(cel, chave, lista, prev));
+      cel.addEventListener("focus", () => mostrarTip(cel, chave, lista, prev));
       cel.addEventListener("mouseleave", esconderTip);
       cel.addEventListener("blur", esconderTip);
     }
