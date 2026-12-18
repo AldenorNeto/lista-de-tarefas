@@ -76,7 +76,8 @@
   .topo-tab { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
   .topo-tab h2 { margin:0; }
   .tarefa-linha .principal { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-  .tarefa-linha .freq-t { font-weight:400; opacity:.85; font-size:.85rem; white-space:nowrap; }
+  .tarefa-linha .freq-t { display:flex; flex-direction:column; align-items:flex-end; flex:none; font-weight:400; opacity:.85; font-size:.85rem; white-space:nowrap; }
+  .tarefa-linha .principal > span { min-width:0; }
   .tarefa-linha.arquivada { filter:grayscale(.75); }
   /* editor (janela para criar e editar) */
   dialog { border:1px solid var(--line); border-radius:16px; background:var(--card); color:var(--text); padding:0; width:min(440px, calc(100vw - 32px)); max-height:90vh; overflow:auto; }
@@ -278,7 +279,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-18.1";
+const VERSAO = "2026-12-18.2";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -609,7 +610,7 @@ function linhaTarefa(t) {
   if (extras.length) {
     const f = document.createElement("small");
     f.className = "freq-t";
-    f.textContent = extras.join(" · ");
+    extras.forEach((x) => { const s = document.createElement("span"); s.textContent = x; f.append(s); });
     b.append(f);
   }
   b.addEventListener("click", () => abrirEditor(t));
