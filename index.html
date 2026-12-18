@@ -85,6 +85,8 @@
   .folha h3 { margin:0; font-size:1.15rem; }
   .campo { display:grid; gap:8px; font-size:.85rem; color:var(--muted); }
   .campo input[type=text], .campo input[type=number] { color:var(--text); font-size:1rem; width:100%; }
+  .linha-data { display:flex; gap:8px; align-items:center; }
+  .linha-data input { flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; font-size:1rem; }
   .cores { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   .sw { width:34px; height:34px; padding:0; border-radius:50%; border:0; }
   .sw.sel, #edCorCustom.sel { outline:3px solid var(--text); outline-offset:2px; }
@@ -199,7 +201,7 @@
       </div>
       <ul id="lista-ativas" class="lista-tarefas"></ul>
       <div id="bloco-arquivadas" hidden>
-        <h2 style="margin-top:28px">Arquivadas</h2>
+        <h2 style="margin-top:28px">Arquivadas e concluídas</h2>
         <ul id="lista-arquivadas" class="lista-tarefas"></ul>
       </div>
       <p class="freq" id="versao"></p>
@@ -234,6 +236,17 @@
       <div class="chips-op" id="edFreq"></div>
       <input id="edFreqDias" type="number" min="1" max="365" placeholder="A cada quantos dias?" hidden>
     </div>
+    <div class="campo">Início
+      <span class="sub-cor">A tarefa só aparece em “A fazer” a partir desse dia. Vazio = vale desde já.</span>
+      <div class="linha-data">
+        <input id="edInicio" type="date">
+        <button type="button" class="ghost" id="edInicioLimpar">Limpar</button>
+      </div>
+    </div>
+    <div class="campo">Uso único
+      <span class="sub-cor">Fica em “A fazer” até você marcar uma vez; depois some. Não combina com frequência.</span>
+      <div class="chips-op" id="edUnico"></div>
+    </div>
     <p id="edErro" role="alert" hidden></p>
     <div class="acoes">
       <button type="button" class="ghost" id="edCancelar">Cancelar</button>
@@ -265,7 +278,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-09.6";
+const VERSAO = "2026-12-18.1";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -290,26 +303,37 @@ const plural = (n, s) => n + " " + s + (n === 1 ? "" : "s");
 const freqLabel = (n) => (n === 1 ? "todo dia" : n === 7 ? "toda semana" : "a cada " + n + " dias");
 const diffDias = (de, ate) => Math.round((Date.parse(ate + "T00:00:00Z") - Date.parse(de + "T00:00:00Z")) / 864e5);
 
-// Se a tarefa tem frequência e já passou esse tempo desde a última vez (ou desde o cadastro,
-// se nunca foi feita), devolve os detalhes do atraso. Senão, null.
-function situacao(t) {
+// Dia ideal da próxima vez de uma tarefa com frequência: última vez + frequência (ou cadastro +
+// frequência, se nunca foi feita). Com início: nunca antes dele, e se nunca foi feita o dia ideal
+// é o próprio início. Sem frequência, null.
+function proximoDia(t) {
   if (!t.frequencia_dias) return null;
   const feitas = state.real.filter((r) => r.tarefa_id === t.id).map((r) => r.dia).sort();
-  const ultima = feitas.length ? feitas[feitas.length - 1] : null;
-  const base = ultima || new Date(t.criada_em).toLocaleDateString("sv-SE");
-  const dias = diffDias(base, hojeChave());
-  if (dias < t.frequencia_dias) return null;
-  return { dias, ultima, atraso: dias - t.frequencia_dias };
+  if (!feitas.length && t.inicio) return t.inicio;
+  const base = feitas.length ? feitas[feitas.length - 1] : new Date(t.criada_em).toLocaleDateString("sv-SE");
+  const dia = somaDias(base, t.frequencia_dias);
+  return t.inicio && t.inicio > dia ? t.inicio : dia;
+}
+
+// Se o dia ideal da tarefa já chegou ou passou, devolve o atraso (0 = é hoje). Senão, null.
+function situacao(t) {
+  const p = prazo(t);
+  return p === null || p > 0 ? null : { atraso: -p };
 }
 
 // Quantos dias faltam para o dia ideal da tarefa: 0 = hoje, negativo = atrasada há N dias,
 // null = sem frequência.
 function prazo(t) {
-  if (!t.frequencia_dias) return null;
-  const feitas = state.real.filter((r) => r.tarefa_id === t.id).map((r) => r.dia).sort();
-  const base = feitas.length ? feitas[feitas.length - 1] : new Date(t.criada_em).toLocaleDateString("sv-SE");
-  return t.frequencia_dias - diffDias(base, hojeChave());
+  const p = proximoDia(t);
+  return p === null ? null : diffDias(hojeChave(), p);
 }
+
+// Início: antes dele a tarefa fica fora de "A fazer".
+const iniciada = (t, dia) => !t.inicio || t.inicio <= dia;
+// Uso único já marcado alguma vez: sai de "A fazer" e vai para a lista de encerradas.
+const concluida = (t) => !!t.uso_unico && state.real.some((r) => r.tarefa_id === t.id);
+const encerrada = (t) => t.arquivada || concluida(t);
+const dataBR = (chave) => chave.slice(8) + "/" + chave.slice(5, 7) + "/" + chave.slice(0, 4);
 
 // Dias que faltam para a tarefa "vencer" (só para quem tem frequência e ainda não venceu).
 function diasRestantes(t) {
@@ -406,7 +430,7 @@ function desenharHoje() {
   // Pela data do dia ideal: mais atrasadas primeiro, depois as de hoje, depois as próximas;
   // sem frequência no fim (empate mantém a ordem de cadastro).
   const ordem = (t) => { const p = prazo(t); return p === null ? Infinity : p; };
-  const fazer = as.filter((t) => !feitaNoDia(t.id, hoje)).sort((a, b) => ordem(a) - ordem(b));
+  const fazer = as.filter((t) => !feitaNoDia(t.id, hoje) && iniciada(t, hoje) && !concluida(t)).sort((a, b) => ordem(a) - ordem(b));
   const feitas = as.filter((t) => feitaNoDia(t.id, hoje));
 
   const lf = $("lista-fazer");
@@ -444,11 +468,17 @@ function previstasPorDia(de, ate) {
   const hoje = hojeChave();
   const mapa = new Map();
   ativas().forEach((t) => {
+    if (concluida(t)) return;
     const f = t.frequencia_dias;
-    if (!f) return;
-    const feitas = state.real.filter((r) => r.tarefa_id === t.id).map((r) => r.dia).sort();
-    const base = feitas.length ? feitas[feitas.length - 1] : new Date(t.criada_em).toLocaleDateString("sv-SE");
-    let prox = somaDias(base, f);
+    if (!f) {
+      // Sem frequência: só marca o dia em que ela passa a valer, se for daqui para a frente.
+      if (t.inicio && t.inicio >= hoje && t.inicio >= de && t.inicio <= ate) {
+        if (!mapa.has(t.inicio)) mapa.set(t.inicio, []);
+        mapa.get(t.inicio).push(t);
+      }
+      return;
+    }
+    let prox = proximoDia(t);
     if (prox < hoje) prox = hoje;
     if (prox < de) prox = somaDias(prox, Math.ceil(diffDias(prox, de) / f) * f);
     for (; prox <= ate; prox = somaDias(prox, f)) {
@@ -572,10 +602,14 @@ function linhaTarefa(t) {
   const nome = document.createElement("span");
   nome.textContent = t.nome;
   b.append(nome);
-  if (t.frequencia_dias) {
+  const extras = [];
+  if (t.uso_unico) extras.push(concluida(t) ? "concluída" : "uso único");
+  if (t.frequencia_dias) extras.push(freqLabel(t.frequencia_dias));
+  if (t.inicio && t.inicio > hojeChave()) extras.push("começa em " + dataBR(t.inicio));
+  if (extras.length) {
     const f = document.createElement("small");
     f.className = "freq-t";
-    f.textContent = freqLabel(t.frequencia_dias);
+    f.textContent = extras.join(" · ");
     b.append(f);
   }
   b.addEventListener("click", () => abrirEditor(t));
@@ -586,11 +620,11 @@ function linhaTarefa(t) {
 function desenharTarefas() {
   const a = $("lista-ativas");
   a.replaceChildren();
-  const ativasLista = ativas();
+  const ativasLista = state.tarefas.filter((t) => !encerrada(t));
   if (!ativasLista.length) a.append(vazio("Nenhuma tarefa ainda. Toque em “Nova tarefa”."));
   ativasLista.forEach((t) => a.append(linhaTarefa(t)));
 
-  const arq = state.tarefas.filter((t) => t.arquivada);
+  const arq = state.tarefas.filter(encerrada);
   $("bloco-arquivadas").hidden = !arq.length;
   const l = $("lista-arquivadas");
   l.replaceChildren();
@@ -739,7 +773,7 @@ $("mes-prox").addEventListener("click", () => mudarMes(1));
 const PALETA = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#0ea5e9", "#3b82f6", "#a855f7", "#ec4899", "#64748b"];
 const FREQS = [[null, "Sem"], [1, "Todo dia"], [2, "2 dias"], [3, "3 dias"], [7, "Semana"], [14, "2 semanas"], [30, "Mês"]];
 // sugeridas: cores recomendadas (calculadas ao abrir). lch: posição dos controles de ajuste.
-const ed = { tarefa: null, cor: PALETA[5], freq: null, outro: false, sugeridas: [], lch: null };
+const ed = { tarefa: null, cor: PALETA[5], freq: null, outro: false, unico: false, sugeridas: [], lch: null };
 const erroEditor = (texto) => { $("edErro").textContent = texto; $("edErro").hidden = !texto; };
 
 function bolaCor(c, rotulo) {
@@ -802,6 +836,22 @@ function desenharEditor() {
   outro.addEventListener("click", () => { ed.outro = true; desenharEditor(); $("edFreqDias").focus(); });
   f.append(outro);
   $("edFreqDias").hidden = !ed.outro;
+  // Uso único e frequência se excluem: com uso único ligado, a frequência fica desligada.
+  f.querySelectorAll("button").forEach((b) => { b.disabled = ed.unico; b.style.opacity = ed.unico ? ".4" : ""; });
+
+  const u = $("edUnico");
+  u.replaceChildren();
+  const chipU = document.createElement("button");
+  chipU.type = "button";
+  chipU.className = "chip-op" + (ed.unico ? " sel" : "");
+  chipU.textContent = "Uso único";
+  chipU.setAttribute("aria-pressed", ed.unico);
+  chipU.addEventListener("click", () => {
+    ed.unico = !ed.unico;
+    if (ed.unico) { ed.freq = null; ed.outro = false; }
+    desenharEditor();
+  });
+  u.append(chipU);
 }
 
 function abrirEditor(t) {
@@ -815,6 +865,8 @@ function abrirEditor(t) {
   $("edClaro").value = ed.lch.L;
   ed.freq = t ? t.frequencia_dias : null;
   ed.outro = !!t && t.frequencia_dias != null && !FREQS.some(([v]) => v === t.frequencia_dias);
+  ed.unico = !!t && !!t.uso_unico;
+  $("edInicio").value = t && t.inicio ? t.inicio : "";
   $("editorTitulo").textContent = t ? "Editar tarefa" : "Nova tarefa";
   $("edNome").value = t ? t.nome : "";
   $("edFreqDias").value = ed.outro ? t.frequencia_dias : "";
@@ -828,6 +880,7 @@ function abrirEditor(t) {
 
 $("btn-nova").addEventListener("click", () => abrirEditor(null));
 $("edCancelar").addEventListener("click", () => $("editor").close());
+$("edInicioLimpar").addEventListener("click", () => { $("edInicio").value = ""; });
 $("editor").addEventListener("click", (e) => { if (e.target === $("editor")) $("editor").close(); });
 $("edCorCustom").addEventListener("input", (e) => escolherCor(e.target.value));
 // Ajuste fino: arrastar muda a cor na hora. Se a combinação passar do que a tela mostra,
@@ -912,7 +965,7 @@ function sugerirCores(usadas, quantas = 6) {
 }
 
 // Tarefas ativas com cor (sem contar a que está sendo editada, já que a cor dela vai mudar).
-const outrasTarefas = () => ativas().filter((t) => !ed.tarefa || t.id !== ed.tarefa.id);
+const outrasTarefas = () => ativas().filter((t) => !concluida(t) && (!ed.tarefa || t.id !== ed.tarefa.id));
 $("editorForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const nome = $("edNome").value.trim();
@@ -922,7 +975,16 @@ $("editorForm").addEventListener("submit", async (e) => {
     freq = parseInt($("edFreqDias").value, 10);
     if (!(freq >= 1 && freq <= 365)) return erroEditor("Frequência: use um número de 1 a 365 dias.");
   }
+  if (ed.unico) freq = null;
   const campos = { nome, cor: ed.cor, frequencia_dias: freq };
+  // Os campos novos só vão se já existem na tarefa (coluna criada) ou se foram usados; assim
+  // salvar continua funcionando mesmo antes de rodar a migração, e se alguém usar sem ela o erro aparece.
+  const inicio = $("edInicio").value || null;
+  const novos = { inicio, uso_unico: ed.unico };
+  Object.entries(novos).forEach(([k, v]) => {
+    const padrao = k === "uso_unico" ? false : null;
+    if (v !== padrao || (ed.tarefa && k in ed.tarefa)) campos[k] = v;
+  });
   $("edSalvar").disabled = true;
   const { error } = ed.tarefa
     ? await sb.from("tarefas").update(campos).eq("id", ed.tarefa.id)

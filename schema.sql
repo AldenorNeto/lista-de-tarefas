@@ -15,6 +15,10 @@ create table public.tarefas (
   cor text not null default '#2563eb' check (cor ~ '^#[0-9a-fA-F]{6}$'),
   -- A cada quantos dias a tarefa deveria ser feita (7 = semanal). Nulo = sem frequência.
   frequencia_dias integer check (frequencia_dias between 1 and 365),
+  -- A tarefa só aparece em "A fazer" a partir desse dia. Nulo = já vale desde o cadastro.
+  inicio date,
+  -- Fica em "A fazer" até ser marcada uma vez; depois sai da lista.
+  uso_unico boolean not null default false,
   arquivada boolean not null default false,
   criada_em timestamptz not null default now()
 );
