@@ -102,7 +102,7 @@
   .acoes button { flex:1; }
   .acoes-extra { display:flex; gap:8px; justify-content:space-between; border-top:1px solid var(--line); padding-top:14px; }
   button.perigo { background:transparent; color:var(--err); border:1px solid var(--line); }
-  #edErro { color:var(--err); margin:0; font-size:.9rem; }
+  #edErro, #nvErro { color:var(--err); margin:0; font-size:.9rem; }
   /* cor no editor: recomendadas, paleta, prévia e ajuste fino */
   .sub-cor { font-size:.8rem; }
   .previa-cor { padding:14px; border-radius:10px; font-weight:600; word-break:break-word; }
@@ -128,6 +128,21 @@
   .aviso-btn.ideal svg { fill:currentColor; }
   .freq { color:var(--muted); font-size:.85rem; }
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; margin:2px 4px 2px 0; font-size:.85rem; font-weight:600; }
+
+  /* aba Níveis */
+  .nivel { margin-bottom:16px; padding:14px; cursor:pointer; }
+  .nivel-topo { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  .nivel-topo .nome { flex:1; font-weight:600; word-break:break-word; }
+  .nivel-topo small { color:var(--muted); white-space:nowrap; }
+  .nivel svg.graf { width:100%; height:auto; display:block; fill:initial; stroke:initial; }
+  .nivel svg.graf text { font:10px system-ui, sans-serif; fill:var(--muted); stroke:none; }
+  .numeros { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .numeros div { background:var(--bg); border-radius:8px; padding:8px 10px; }
+  .numeros b { display:block; font-size:1.1rem; }
+  .numeros span { color:var(--muted); font-size:.78rem; }
+  .legenda { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:.78rem; color:var(--muted); margin-bottom:4px; }
+  .legenda i { display:inline-block; width:16px; vertical-align:middle; margin-right:5px; border-top:3px solid; }
+  .campo select { color:var(--text); font-size:1rem; width:100%; }
 
   #msg { position:fixed; left:16px; right:16px; bottom:calc(76px + env(safe-area-inset-bottom)); z-index:6; padding:10px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; font-size:.9rem; box-shadow:0 6px 24px rgba(0,0,0,.25); }
   #msg:empty { display:none; }
@@ -165,6 +180,7 @@
       <button data-aba="hoje"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></span>Hoje</button>
       <button data-aba="calendario"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>Calendário</button>
       <button data-aba="tarefas"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>Tarefas</button>
+      <button data-aba="niveis"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-6 4 4 5-8"/></svg></span>Níveis</button>
     </nav>
 
     <!-- HOJE: metade esquerda = a fazer, metade direita = feitas hoje -->
@@ -206,6 +222,16 @@
         <ul id="lista-arquivadas" class="lista-tarefas"></ul>
       </div>
       <p class="freq" id="versao"></p>
+    </div>
+
+    <!-- NÍVEIS: testosterona estimada a partir dos dias em que a tarefa da aplicação foi marcada -->
+    <div id="aba-niveis" class="coluna" hidden>
+      <div class="topo-tab">
+        <h2>Níveis</h2>
+        <button type="button" id="btn-novo-nivel">+ Novo gráfico</button>
+      </div>
+      <div id="lista-niveis"></div>
+      <p class="freq">Estimativa de testosterona total para enantato: pico 1 a 2 dias depois da aplicação e meia-vida de 4,5 dias, calibrada para 100 mg por semana darem média perto de 600 ng/dL. Com o nível alto a produção própria cai, e ela volta devagar depois que você para. Varia de pessoa para pessoa e não substitui exame. Faixa verde: 300 a 1000 ng/dL.</p>
     </div>
   </section>
 
@@ -260,6 +286,32 @@
   </form>
 </dialog>
 
+<dialog id="editorNivel">
+  <form id="nivelForm" class="folha" autocomplete="off">
+    <h3 id="nivelTitulo">Novo gráfico</h3>
+    <label class="campo">Tarefa da aplicação
+      <span class="sub-cor">Os dias em que ela foi marcada viram as aplicações do gráfico.</span>
+      <select id="nvTarefa" required></select>
+    </label>
+    <label class="campo">Miligramas por aplicação
+      <input id="nvDose" type="number" min="1" max="5000" step="any" inputmode="decimal" placeholder="Ex.: 100" required>
+    </label>
+    <label class="campo">Sua produção antes de começar (ng/dL)
+      <span class="sub-cor">Vazio ou 0 = não conta a produção do corpo.</span>
+      <input id="nvBasal" type="number" min="0" max="3000" step="any" inputmode="decimal" placeholder="Ex.: 350">
+    </label>
+    <p id="nvErro" role="alert" hidden></p>
+    <div class="acoes">
+      <button type="button" class="ghost" id="nvCancelar">Cancelar</button>
+      <button type="submit" id="nvSalvar">Salvar</button>
+    </div>
+    <div class="acoes-extra" id="nvExtra" hidden>
+      <span></span>
+      <button type="button" class="perigo" id="nvApagar">Apagar gráfico</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 // Qualquer falha de script aparece na tela (em vez de uma página vazia).
 function mostrarFalha(texto) {
@@ -279,7 +331,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { lock: (_nome, _espera, fn) => fn() },
 });
 
-const VERSAO = "2026-12-18.2";
+const VERSAO = "2026-12-31.1";
 const $ = (id) => document.getElementById(id);
 $("versao").textContent = "Versão " + VERSAO;
 const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = kind; };
@@ -343,7 +395,7 @@ function diasRestantes(t) {
 }
 
 const agora = new Date();
-const state = { tarefas: [], real: [], aba: "hoje", dia: null, ano: agora.getFullYear(), mes: agora.getMonth() };
+const state = { tarefas: [], real: [], niveis: [], erroNiveis: "", aba: "hoje", dia: null, ano: agora.getFullYear(), mes: agora.getMonth() };
 
 const feitaNoDia = (tarefaId, dia) => state.real.some((r) => r.tarefa_id === tarefaId && r.dia === dia);
 // Dia que a tela "Hoje" está mostrando: hoje, ou um dia passado escolhido no calendário.
@@ -638,10 +690,11 @@ function desenharTarefas() {
 
 function desenhar() {
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("on", b.dataset.aba === state.aba));
-  ["hoje", "calendario", "tarefas"].forEach((a) => { $("aba-" + a).hidden = a !== state.aba; });
+  ["hoje", "calendario", "tarefas", "niveis"].forEach((a) => { $("aba-" + a).hidden = a !== state.aba; });
   desenharHoje();
   desenharTarefas();
   if (state.aba === "calendario") desenharCalendario();
+  if (state.aba === "niveis") desenharNiveis();
 }
 
 // ---- cópia local: abre o app já com as tarefas, antes de falar com o servidor ----
@@ -656,7 +709,7 @@ function lerCache() {
 }
 function salvarCache() {
   if (!usuarioAtual || pendentes.size) return; // com pedido no meio do caminho, ainda não é dado confirmado
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ uid: usuarioAtual, tarefas: state.tarefas, real: state.real })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ uid: usuarioAtual, tarefas: state.tarefas, real: state.real, niveis: state.niveis })); } catch {}
 }
 const limparCache = () => { try { localStorage.removeItem(CACHE_KEY); } catch {} };
 
@@ -715,9 +768,10 @@ async function enviar(t, dia, chave) {
 
 async function carregar() {
   const antes = escritas;
-  const [t, r] = await Promise.all([
+  const [t, r, n] = await Promise.all([
     sb.from("tarefas").select("*").order("criada_em", { ascending: true }),
     sb.from("realizacoes").select("tarefa_id, dia"),
+    sb.from("niveis").select("*").order("criada_em", { ascending: true }),
   ]);
   const erro = t.error || r.error;
   if (erro) return msg("Erro ao carregar: " + erro.message + " (você já rodou o schema.sql?)", "err");
@@ -726,6 +780,9 @@ async function carregar() {
   msg("");
   state.tarefas = t.data;
   state.real = r.data;
+  // Falha só nos níveis (ex.: tabela ainda não criada) não derruba o resto do app.
+  state.erroNiveis = n.error ? n.error.message : "";
+  if (!n.error) state.niveis = n.data;
   // Pedidos ainda no caminho: o servidor ainda não sabe deles, então vale o que a pessoa tocou.
   pendentes.forEach((feito, chave) => { const [id, dia] = chave.split("|"); aplicarLocal(id, dia, feito); });
   desenhar();
@@ -1008,6 +1065,199 @@ $("edApagar").addEventListener("click", () => {
   apagar(t); // pede confirmação antes de apagar
 });
 
+// ---- aba Níveis: testosterona estimada a partir das aplicações marcadas ----
+// Enantato: sai do músculo devagar (absorção ka, meia-vida aparente de 4,5 dias). A área de cada
+// aplicação é calibrada para 100 mg por semana darem média perto de 600 ng/dL.
+// Produção própria: fração do basal que cai quando o nível aplicado sobe (em ~4 dias) e volta
+// devagar quando ele baixa (o eixo leva ~10 dias para reagir, depois ~20 dias de constante).
+const PK = { ka: 1.7, ke: Math.LN2 / 4.5, ngPorMgDia: 600 / (100 / 7), meiaSupressao: 250, desce: 4, atraso: 10, sobe: 20 };
+const diaNum = (chave) => Date.parse(chave + "T12:00:00Z") / 864e5;
+const numDia = (n) => new Date(Math.round(n) * 864e5).toISOString().slice(0, 10);
+
+function simularNivel(n) {
+  const doses = state.real.filter((r) => r.tarefa_id === n.tarefa_id).map((r) => diaNum(r.dia)).sort((a, b) => a - b);
+  if (!doses.length) return null;
+  const hoje = diaNum(hojeChave());
+  const ultima = doses[doses.length - 1];
+  const fim = Math.max(hoje + 14, ultima + 60);
+  const de = Math.max(doses[0] - 5, fim - 240);
+  const mg = +n.dose_mg, basal = +n.basal || 0;
+  const k = mg * PK.ngPorMgDia * PK.ke * PK.ka / (PK.ka - PK.ke);
+  const dt = 0.1, pts = [];
+  let f = 1, livreDesde = null, i0 = 0;
+  for (let t = doses[0] - 5; t <= fim + 1e-9; t += dt) {
+    while (i0 < doses.length && t - doses[i0] > 90) i0++; // dose de 90+ dias atrás já não pesa
+    let exo = 0;
+    for (let i = i0; i < doses.length && doses[i] < t; i++) {
+      const x = t - doses[i];
+      exo += k * (Math.exp(-PK.ke * x) - Math.exp(-PK.ka * x));
+    }
+    const alvo = 1 / (1 + (exo / PK.meiaSupressao) ** 2);
+    if (alvo < f) { f += (alvo - f) * dt / PK.desce; livreDesde = null; }
+    else {
+      if (livreDesde === null) livreDesde = t;
+      if (t - livreDesde > PK.atraso) f += (alvo - f) * dt / PK.sobe;
+    }
+    if (t >= de - 1e-9) pts.push({ t, proprio: basal * f, total: exo + basal * f });
+  }
+  return { pts, doses: doses.filter((d) => d >= de), de, fim, hoje, ultima, basal };
+}
+
+// Passo "redondo" para as marcas do eixo, com no máximo `max` marcas.
+function passoEixo(alcance, opcoes, max) {
+  return opcoes.find((p) => alcance / p <= max) || opcoes[opcoes.length - 1];
+}
+
+function svgNivel(sim, cor) {
+  const css = getComputedStyle(document.documentElement);
+  const v = (nome) => css.getPropertyValue(nome).trim();
+  const W = 400, H = 250, m = { e: 36, d: 6, t: 8, b: 34 };
+  const maxV = Math.max(1100, ...sim.pts.map((p) => p.total));
+  const pY = passoEixo(maxV, [200, 250, 500, 1000, 2000], 6);
+  const yMax = Math.ceil(maxV * 1.05 / pY) * pY;
+  const X = (t) => m.e + (t - sim.de) / (sim.fim - sim.de) * (W - m.e - m.d);
+  const Y = (y) => H - m.b - y / yMax * (H - m.t - m.b);
+  let s = `<rect x="${m.e}" y="${Y(1000)}" width="${W - m.e - m.d}" height="${Y(300) - Y(1000)}" fill="${v("--ok")}" opacity=".13"/>`;
+  for (let y = 0; y <= yMax; y += pY) {
+    s += `<line x1="${m.e}" x2="${W - m.d}" y1="${Y(y)}" y2="${Y(y)}" stroke="${v("--line")}"/>`;
+    s += `<text x="${m.e - 4}" y="${Y(y) + 3}" text-anchor="end">${y.toLocaleString("pt-BR")}</text>`;
+  }
+  const pX = passoEixo(sim.fim - sim.de, [7, 14, 21, 28, 42, 56], 5);
+  for (let t = sim.de + 2; X(t) <= W - m.d - 14; t += pX) {
+    const c = numDia(t);
+    s += `<line x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H - m.b}" stroke="${v("--line")}"/>`;
+    s += `<text x="${X(t)}" y="${H - m.b + 13}" text-anchor="middle">${c.slice(8)}/${c.slice(5, 7)}</text>`;
+  }
+  s += `<line x1="${X(sim.hoje)}" x2="${X(sim.hoje)}" y1="${m.t}" y2="${H - m.b}" stroke="${v("--text")}" stroke-dasharray="3 3"/>`;
+  s += `<text x="${X(sim.hoje) + 3}" y="${m.t + 9}" style="fill:${v("--text")}">hoje</text>`;
+  const linha = (campo) => sim.pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p[campo]).toFixed(1)).join("");
+  if (sim.basal) s += `<path d="${linha("proprio")}" fill="none" stroke="${v("--muted")}" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+  s += `<path d="${linha("total")}" fill="none" stroke="${cor}" stroke-width="2.2" stroke-linejoin="round"/>`;
+  sim.doses.forEach((d) => { s += `<path d="M${X(d).toFixed(1)} ${H - m.b + 18} l-3.5 7 h7z" fill="${cor}"/>`; });
+  return `<svg class="graf" viewBox="0 0 ${W} ${H}" aria-hidden="true">${s}</svg>`;
+}
+
+function numerosNivel(sim) {
+  const fmt = (x) => Math.round(x).toLocaleString("pt-BR");
+  const perto = (t) => sim.pts.reduce((a, p) => (Math.abs(p.t - t) < Math.abs(a.t - t) ? p : a));
+  const dataCurta = (t) => { const c = numDia(t); return c.slice(8) + "/" + c.slice(5, 7); };
+  const ult30 = sim.pts.filter((p) => p.t >= sim.hoje - 30 && p.t <= sim.hoje);
+  const itens = [[fmt(perto(sim.hoje).total), "hoje (ng/dL)"]];
+  if (ult30.length) {
+    itens.push([fmt(ult30.reduce((a, p) => a + p.total, 0) / ult30.length), "média dos últimos 30 dias"]);
+    itens.push([fmt(Math.min(...ult30.map((p) => p.total))) + " a " + fmt(Math.max(...ult30.map((p) => p.total))), "menor e maior nos últimos 30 dias"]);
+  }
+  // Depois da última aplicação: quando fica abaixo de 300 e quando volta.
+  const depois = sim.pts.filter((p) => p.t > sim.ultima);
+  const abaixo = depois.find((p) => p.total < 300);
+  if (abaixo) {
+    const volta = depois.find((p) => p.t > abaixo.t && p.total >= 300);
+    itens.push([dataCurta(abaixo.t) + " a " + (volta ? dataCurta(volta.t) : "depois de " + dataCurta(sim.fim)), "abaixo de 300 depois da última aplicação"]);
+  } else itens.push(["não fica", "abaixo de 300 depois da última aplicação"]);
+  return itens.map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join("");
+}
+
+function desenharNiveis() {
+  const l = $("lista-niveis");
+  l.replaceChildren();
+  if (state.erroNiveis) {
+    l.append(vazio("Não consegui carregar os gráficos: " + state.erroNiveis));
+    return;
+  }
+  if (!state.niveis.length) l.append(vazio("Nenhum gráfico ainda. Toque em “Novo gráfico” e escolha a tarefa da aplicação."));
+  const porId = new Map(state.tarefas.map((t) => [t.id, t]));
+  state.niveis.forEach((n) => {
+    const t = porId.get(n.tarefa_id);
+    const card = document.createElement("div");
+    card.className = "card nivel";
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.setAttribute("aria-label", "Editar gráfico de " + (t ? t.nome : "tarefa"));
+    card.addEventListener("click", () => abrirNivel(n));
+    const topo = document.createElement("div");
+    topo.className = "nivel-topo";
+    const nome = document.createElement("span");
+    nome.className = "nome";
+    nome.textContent = t ? t.nome : "Tarefa apagada";
+    const info = document.createElement("small");
+    info.textContent = (+n.dose_mg).toLocaleString("pt-BR") + " mg" + (+n.basal ? " · basal " + (+n.basal).toLocaleString("pt-BR") : "");
+    topo.append(bolinha(t ? t.cor : "#888"), nome, info);
+    card.append(topo);
+    const sim = t ? simularNivel(n) : null;
+    if (!sim) {
+      card.append(vazio("Essa tarefa ainda não foi marcada nenhum dia."));
+    } else {
+      const leg = document.createElement("div");
+      leg.className = "legenda";
+      leg.innerHTML = `<span><i style="border-color:${t.cor}"></i>total</span>` +
+        (sim.basal ? `<span><i style="border-color:var(--muted);border-top-style:dashed"></i>produção do corpo</span>` : "") +
+        `<span>▲ aplicações</span>`;
+      card.append(leg);
+      card.insertAdjacentHTML("beforeend", svgNivel(sim, t.cor));
+      const nums = document.createElement("div");
+      nums.className = "numeros";
+      nums.innerHTML = numerosNivel(sim);
+      card.append(nums);
+    }
+    l.append(card);
+  });
+}
+
+// Editor do gráfico: escolher a tarefa e as miligramas.
+let nivelEditado = null;
+const erroNivel = (texto) => { $("nvErro").textContent = texto; $("nvErro").hidden = !texto; };
+function abrirNivel(n) {
+  nivelEditado = n || null;
+  const sel = $("nvTarefa");
+  sel.replaceChildren();
+  // Ativas primeiro, depois arquivadas (a aplicação pode já ter parado).
+  const ordem = [...state.tarefas].sort((a, b) => encerrada(a) - encerrada(b));
+  ordem.forEach((t) => {
+    const o = document.createElement("option");
+    o.value = t.id;
+    o.textContent = t.nome + (encerrada(t) ? " (arquivada)" : "");
+    sel.append(o);
+  });
+  const sugerida = n ? n.tarefa_id : (ordem.find((t) => /enant|testo|cipio|durat/i.test(t.nome)) || ordem[0] || {}).id;
+  if (sugerida) sel.value = sugerida;
+  $("nvDose").value = n ? +n.dose_mg : "";
+  $("nvBasal").value = n && +n.basal ? +n.basal : "";
+  $("nivelTitulo").textContent = n ? "Editar gráfico" : "Novo gráfico";
+  $("nvExtra").hidden = !n;
+  erroNivel(state.tarefas.length ? "" : "Cadastre antes a tarefa da aplicação na aba Tarefas.");
+  $("editorNivel").showModal();
+  $("nvDose").blur();
+}
+$("btn-novo-nivel").addEventListener("click", () => abrirNivel(null));
+$("nvCancelar").addEventListener("click", () => $("editorNivel").close());
+$("editorNivel").addEventListener("click", (e) => { if (e.target === $("editorNivel")) $("editorNivel").close(); });
+$("nivelForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const tarefa_id = $("nvTarefa").value;
+  const dose_mg = parseFloat($("nvDose").value);
+  const basal = parseFloat($("nvBasal").value) || 0;
+  if (!tarefa_id) return erroNivel("Escolha a tarefa da aplicação.");
+  if (!(dose_mg > 0 && dose_mg <= 5000)) return erroNivel("Miligramas: use um número entre 1 e 5000.");
+  if (!(basal >= 0 && basal <= 3000)) return erroNivel("Produção própria: use um número entre 0 e 3000.");
+  $("nvSalvar").disabled = true;
+  const campos = { tarefa_id, dose_mg, basal };
+  const { error } = nivelEditado
+    ? await sb.from("niveis").update(campos).eq("id", nivelEditado.id)
+    : await sb.from("niveis").insert(campos);
+  $("nvSalvar").disabled = false;
+  if (error) return erroNivel("Erro ao salvar: " + error.message);
+  $("editorNivel").close();
+  carregar();
+});
+$("nvApagar").addEventListener("click", async () => {
+  const n = nivelEditado;
+  if (!confirm("Apagar este gráfico? A tarefa e as marcações continuam.")) return;
+  $("editorNivel").close();
+  const { error } = await sb.from("niveis").delete().eq("id", n.id);
+  if (error) msg("Erro ao apagar o gráfico: " + error.message, "err");
+  carregar();
+});
+
 $("authForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const { error } = await sb.auth.signInWithPassword({ email: $("email").value, password: $("senha").value });
@@ -1036,6 +1286,7 @@ const cacheInicial = lerCache();
 if (cacheInicial) {
   state.tarefas = cacheInicial.tarefas;
   state.real = cacheInicial.real;
+  state.niveis = Array.isArray(cacheInicial.niveis) ? cacheInicial.niveis : [];
   $("carregando").hidden = true;
   $("app").hidden = false;
   desenhar();
@@ -1057,6 +1308,7 @@ function mostrar(session) {
     limparCache();
     state.tarefas = [];
     state.real = [];
+    state.niveis = [];
     return;
   }
   // Cópia local de outra pessoa (ou troca de conta): não mostra os dados dela.
@@ -1064,7 +1316,8 @@ function mostrar(session) {
   if (anterior !== undefined || !cacheInicial || cacheInicial.uid !== uid) {
     state.tarefas = [];
     state.real = [];
-    ["lista-feitas", "lista-fazer", "lista-ativas", "lista-arquivadas", "grade"].forEach((id) => $(id).replaceChildren());
+    state.niveis = [];
+    ["lista-feitas", "lista-fazer", "lista-ativas", "lista-arquivadas", "grade", "lista-niveis"].forEach((id) => $(id).replaceChildren());
   }
   carregar();
 }
